@@ -25,23 +25,40 @@ jobs:
           gradle-version: 8.2.1
           cache-disabled: true
 
-      - name: Find project folder
+      - name: Find project (zip ho to extract karo)
         run: |
-          F=$(find . -name settings.gradle.kts -not -path "*/node_modules/*" | head -n 1)
+          find_proj() {
+            find . -type f \( -name settings.gradle.kts -o -name settings.gradle \) \
+              -not -path "./_src/*/build/*" -not -path "*/node_modules/*" | head -n 1
+          }
+          F=$(find_proj)
           if [ -z "$F" ]; then
-            F=$(find . -name settings.gradle | head -n 1)
+            echo "Project nahi mila, zip dhoondh raha hoon..."
+            sudo apt-get install -y unzip > /dev/null 2>&1 || true
+            COUNT=0
+            for Z in $(find . -maxdepth 3 -type f -iname "*.zip" -not -path "./.git/*"); do
+              COUNT=$((COUNT+1))
+              echo "Extract: $Z"
+              mkdir -p "_src/$COUNT"
+              unzip -q -o "$Z" -d "_src/$COUNT" || true
+            done
+            F=$(find_proj)
           fi
           if [ -z "$F" ]; then
-            echo "::error::Project files repo me nahi hain. settings.gradle.kts, app/ aur gradlew upload karo."
-            ls -R | head -50
+            echo "::error::Na project files mili na koi zip. Repo me ye files hain:"
+            ls -R | head -60
             exit 1
           fi
           D=$(dirname "$F")
           echo "PROJECT_DIR=$D" >> "$GITHUB_ENV"
           echo "Project mila: $D"
+          ls -la "$D"
 
-      - name: Accept Android licenses
-        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+      - name: Prepare Android SDK
+        run: |
+          SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKM" --licenses > /dev/null 2>&1 || true
+          "$SDKM" "platforms;android-34" "build-tools;34.0.0" > /dev/null 2>&1 || true
 
       - name: Build debug APK
         run: |
@@ -53,7 +70,7 @@ jobs:
             CMD="gradle"
           fi
           $CMD assembleDebug --no-daemon --stacktrace || {
-            echo "Pehli try fail hui, dobara refresh ke saath try kar raha hoon..."
+            echo "Pehli try fail hui, refresh ke saath dobara try..."
             $CMD clean assembleDebug --no-daemon --refresh-dependencies --stacktrace
           }
 
